@@ -1,6 +1,7 @@
 import { tr } from '../lib/i18n'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
+  ArrowRightLeft,
   BookOpen,
   Box,
   Boxes,
@@ -27,27 +28,29 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { api } from '../api'
-import type { Job, K8sActionRequest, K8sPod, K8sResources, K8sStatus, K8sWorkload } from '../api/types'
+import type { Job, K8sActionRequest, K8sMovedApp, K8sPod, K8sResources, K8sStatus, K8sWorkload } from '../api/types'
 import { usePresence } from '../hooks/usePresence'
 import { PopUpButton } from '../components/PopUpButton'
 import { useAppMenus } from '../lib/appMenus'
 import { copyText } from '../lib/clipboard'
 import { formatBytes } from '../lib/format'
 import { useContextMenu } from '../lib/contextMenu'
-import { K8S_TEMPLATES, quickDeployYaml, type K8sTemplate } from '../lib/k8sTemplates'
+import { quickDeployYaml } from '../lib/k8sTemplates'
 import { ToolbarTitle, WindowToolbar } from '../lib/windowChrome'
+import { K8sApps, MOVED_NAMESPACE } from './K8sApps'
 
-type Section = 'overview' | 'workloads' | 'pods' | 'services' | 'storage' | 'events' | 'deploy' | 'learn'
+type Section = 'apps' | 'overview' | 'workloads' | 'pods' | 'services' | 'storage' | 'events' | 'deploy' | 'learn'
 
 const SECTIONS: { id: Section; label: string; icon: LucideIcon; group: string }[] = [
+  { id: 'apps', label: tr('Apps from Docker'), icon: ArrowRightLeft, group: 'Apps' },
   { id: 'overview', label: tr('Overview'), icon: LayoutDashboard, group: 'Cluster' },
   { id: 'workloads', label: tr('Workloads'), icon: Boxes, group: 'Cluster' },
   { id: 'pods', label: tr('Pods'), icon: Box, group: 'Cluster' },
   { id: 'services', label: tr('Services'), icon: Network, group: 'Cluster' },
   { id: 'storage', label: tr('Storage'), icon: Database, group: 'Cluster' },
   { id: 'events', label: tr('Events'), icon: ScrollText, group: 'Cluster' },
-  { id: 'deploy', label: tr('Deploy'), icon: Rocket, group: 'Do' },
-  { id: 'learn', label: tr('Learn'), icon: BookOpen, group: 'Do' },
+  { id: 'deploy', label: tr('Deploy'), icon: Rocket, group: 'More' },
+  { id: 'learn', label: tr('Learn'), icon: BookOpen, group: 'More' },
 ]
 
 const POLL_MS = 3000
@@ -75,15 +78,28 @@ interface CommandLog {
   at: number
 }
 
-/** Kubernetes (k3s): run and learn container orchestration, with the kubectl behind every click. */
-export function Kubernetes() {
+/**
+ * Kubernetes (k3s): Docker containers moved onto Kubernetes (several copies, updates without
+ * downtime, self-healing), the cluster underneath, and the kubectl behind every click.
+ */
+export function Kubernetes({ request }: { request?: { part: string; nonce: number } | null }) {
   const [status, setStatus] = useState<K8sStatus | null>(null)
-  const [section, setSection] = useState<Section>('overview')
-  const [namespace, setNamespace] = useState('lab')
+  const [section, setSection] = useState<Section>('apps')
+  const [namespace, setNamespace] = useState(ALL)
+  // A container to move, asked for from System Monitor (part "move:<container>").
+  const [moveRequest, setMoveRequest] = useState<string | null>(null)
+  const [moved, setMoved] = useState<K8sMovedApp[]>([])
+  useEffect(() => {
+    const name = request?.part.startsWith('move:') ? request.part.slice(5) : null
+    if (name) {
+      setMoveRequest(name)
+      setSection('apps')
+    }
+  }, [request])
   const [res, setRes] = useState<K8sResources | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [log, setLog] = useState<CommandLog[]>([])
-  const [logOpen, setLogOpen] = useState(true)
+  const [logOpen, setLogOpen] = useState(false)
   const [text, setText] = useState<{ title: string; body: string; command: string } | null>(null)
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   // Removing k3s (job "k8s"): while it runs the cluster stops answering on purpose, so the
@@ -99,12 +115,9 @@ export function Kubernetes() {
     try {
       const s = await api.k8s()
       setStatus(s)
-      // Start in the lab namespace when it exists, else everything.
-      if (s.namespaces && !s.namespaces.includes(namespace) && namespace !== ALL) setNamespace(ALL)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
     void loadStatus()
@@ -197,13 +210,14 @@ export function Kubernetes() {
     },
   ])
 
+  const onMoveRequestDone = useCallback(() => setMoveRequest(null), [])
   const current = SECTIONS.find(s => s.id === section)!
   const host = location.hostname
 
   return (
     <div className="split">
       <aside className="sidebar">
-        {ready && (
+        {ready && section !== 'apps' && (
           <div className="k8s-ns">
             <span>{tr('Namespace')}</span>
             <PopUpButton
@@ -214,12 +228,13 @@ export function Kubernetes() {
             />
           </div>
         )}
-        {['Cluster', 'Do'].map(group => (
+        {['Apps', 'Cluster', 'More'].map(group => (
           <div key={group}>
-            <div className="sidebar-group">{group === 'Do' ? tr('Get started') : group}</div>
+            <div className="sidebar-group">{group === 'Apps' ? tr('Apps') : group === 'More' ? tr('More') : tr('Cluster')}</div>
             {SECTIONS.filter(s => s.group === group).map(({ id, label, icon: Icon }) => (
-              <button key={id} className={`sidebar-item ${section === id ? 'is-active' : ''}`} onClick={() => setSection(id)} disabled={!ready && id !== 'learn' && id !== 'overview'}>
+              <button key={id} className={`sidebar-item ${section === id ? 'is-active' : ''}`} onClick={() => setSection(id)} disabled={!ready && id !== 'learn' && id !== 'overview' && id !== 'apps'}>
                 <Icon size={15} /> {label}
+                {id === 'apps' && moved.length > 0 && <span className="sidebar-badge">{moved.length}</span>}
                 {id === 'pods' && res && <span className="sidebar-badge">{res.pods.length}</span>}
                 {id === 'events' && res && res.events.some(e => e.type === 'Warning') && <span className="sidebar-badge is-warn">!</span>}
               </button>
@@ -230,7 +245,10 @@ export function Kubernetes() {
 
       <div className="pane k8s">
         <WindowToolbar>
-          <ToolbarTitle title={current.label} subtitle={ready ? `k3s · ${namespace || tr('all namespaces')}` : tr('Kubernetes')} />
+          <ToolbarTitle
+            title={current.label}
+            subtitle={ready ? (section === 'apps' ? `k3s · ${tr('namespace')} ${MOVED_NAMESPACE}` : `k3s · ${namespace || tr('all namespaces')}`) : tr('Kubernetes')}
+          />
           <span className="tb-spacer" />
           {ready && (
             <div className="tb-group">
@@ -258,14 +276,27 @@ export function Kubernetes() {
         ) : !status ? (
           <p className="am-empty">{tr('Checking the cluster…')}</p>
         ) : !status.installed ? (
-          section === 'learn' ? <Learn /> : <InstallPanel onDone={() => void loadStatus()} />
+          section === 'learn' ? <Learn /> : <InstallPanel moving={moveRequest} onDone={() => void loadStatus()} />
         ) : !ready ? (
           <div className="group k8s-starting">
             <LoaderCircle size={16} className="spin" /> {status.error ? tr('The cluster isn’t answering: {0}', status.error) : tr('The cluster is starting…')}
           </div>
         ) : (
           <>
-            {section === 'overview' && <Overview status={status} res={res} onSection={setSection} onRemove={() => void remove()} />}
+            {section === 'apps' && (
+              <K8sApps
+                request={moveRequest}
+                onRequestDone={onMoveRequestDone}
+                onScale={(name, replicas) => act({ action: 'scale', kind: 'deployment', name, namespace: MOVED_NAMESPACE, replicas })}
+                onView={view}
+                onShowPods={() => {
+                  setNamespace(MOVED_NAMESPACE)
+                  setSection('pods')
+                }}
+                onMoved={setMoved}
+              />
+            )}
+            {section === 'overview' && <Overview status={status} res={res} moved={moved.length} onSection={setSection} onRemove={() => void remove()} />}
             {section === 'workloads' && res && (
               <Workloads
                 list={res.workloads}
@@ -379,7 +410,7 @@ export function Kubernetes() {
 
 // ----- Install -----
 
-function InstallPanel({ onDone }: { onDone: () => void }) {
+function InstallPanel({ moving, onDone }: { moving: string | null; onDone: () => void }) {
   const [job, setJob] = useState<Job | null>(null)
   const logRef = useRef<HTMLPreElement>(null)
   useEffect(() => {
@@ -404,13 +435,15 @@ function InstallPanel({ onDone }: { onDone: () => void }) {
       <div className="group k8s-install">
         <Boxes size={40} />
         <div>
-          <strong>{tr('Kubernetes isn’t installed yet')}</strong>
+          <strong>{moving ? tr('Install Kubernetes to move {0}', moving) : tr('Kubernetes isn’t installed yet')}</strong>
           <p>
-            {tr('TemanLabsOS installs')} <b>k3s</b>{tr(', a certified, lightweight Kubernetes made for single servers. It runs next to Docker and CasaOS without touching them:')}
+            {tr('Kubernetes runs your Docker containers as several copies, replaces them a copy at a time when there’s a new build, and starts them again by itself when they fail. TemanLabsOS installs')}{' '}
+            <b>k3s</b>
+            {tr(', a certified, lightweight Kubernetes made for single servers, next to Docker:')}
           </p>
           <ul>
-            <li>{tr('Its own container runtime (containerd), separate from your Docker containers.')}</li>
-            <li>{tr('Traefik is left out so port 80 stays with CasaOS; apps are opened on NodePorts (30000–32767).')}</li>
+            <li>{tr('Its own container runtime (containerd): your Docker containers stay as they are until you move one.')}</li>
+            <li>{tr('A moved app keeps its port, so its address doesn’t change.')}</li>
             <li>{tr('Uses about 500 MB of memory. It can be removed again from this window.')}</li>
           </ul>
           <button className="btn btn-primary" onClick={() => void api.installK8s().then(() => api.job('k8s').then(setJob))} disabled={!!job?.running}>
@@ -437,7 +470,7 @@ function InstallPanel({ onDone }: { onDone: () => void }) {
 
 const CONFIRM_DELAY_MS = 600
 
-function Overview({ status, res, onSection, onRemove }: { status: K8sStatus; res: K8sResources | null; onSection: (s: Section) => void; onRemove: () => void }) {
+function Overview({ status, res, moved, onSection, onRemove }: { status: K8sStatus; res: K8sResources | null; moved: number; onSection: (s: Section) => void; onRemove: () => void }) {
   // Two clicks, the second at least a moment after the first: a double-click can't remove k3s.
   const [armedAt, setArmedAt] = useState<number | null>(null)
   const confirmRemove = armedAt !== null
@@ -479,16 +512,18 @@ function Overview({ status, res, onSection, onRemove }: { status: K8sStatus; res
         <div className="group k8s-empty">
           <Rocket size={22} />
           <span>
-            {tr('Nothing deployed here yet.')} <b>{tr('Deploy → Lab Stack')}</b> {tr('sets up web, database and monitoring in one click.')}
+            {tr('Nothing runs here yet. Move one of your Docker containers to Kubernetes to start.')}
           </span>
-          <button className="btn btn-primary" onClick={() => onSection('deploy')}>
-            {tr('Deploy')}
+          <button className="btn btn-primary" onClick={() => onSection('apps')}>
+            {tr('Move a Docker Container')}
           </button>
         </div>
       )}
       <div className="du-actions">
+        {moved > 0 && <small className="form-hint">{tr('Move the apps back to Docker before removing Kubernetes.')}</small>}
         <button
           className={`btn ${confirmRemove ? 'btn-danger' : ''}`}
+          disabled={moved > 0}
           onClick={() => {
             if (armedAt === null) setArmedAt(Date.now())
             else if (Date.now() - armedAt > CONFIRM_DELAY_MS) onRemove()
@@ -622,7 +657,7 @@ function Workloads({
 
 function ImageSheet({ workload, onClose, onSave }: { workload: K8sWorkload; onClose: () => void; onSave: (container: string, image: string) => Promise<void> }) {
   const [image, setImage] = useState(workload.images[0] ?? '')
-  const [container, setContainer] = useState(workload.name === 'web' ? 'nginx' : workload.name)
+  const [container, setContainer] = useState(workload.name)
   const [error, setError] = useState<string | null>(null)
   return (
     <div className="sheet-backdrop" onPointerDown={e => e.target === e.currentTarget && onClose()}>
@@ -638,7 +673,7 @@ function ImageSheet({ workload, onClose, onSave }: { workload: K8sWorkload; onCl
         </header>
         <div className="ci-body">
           <p className="pane-note">
-            {tr('Kubernetes replaces pods a few at a time with the new image, so the service stays up. Try')} <code>nginx:1.26-alpine</code>{tr(', then roll back.')}
+            {tr('Kubernetes replaces pods a few at a time with the new image, so the service stays up. Roll Back goes back to the image before.')}
           </p>
           <label className="ci-field">
             <span className="ci-label">{tr('Container')}</span>
@@ -732,20 +767,16 @@ function Pods({ list, busy, onAct, onView }: { list: K8sPod[]; busy: ReadonlySet
 // ----- Deploy -----
 
 function Deploy({ namespace, onApply, onDone }: { namespace: string; onApply: Act; onDone: (ns: string) => void }) {
-  const [preview, setPreview] = useState<K8sTemplate | null>(null)
   const [yaml, setYaml] = useState('')
   const [quick, setQuick] = useState({ name: 'hello', image: 'traefik/whoami', replicas: 2, port: 80, nodePort: '30100' })
-  const [done, setDone] = useState<K8sTemplate | null>(null)
   const [error, setError] = useState<string | null>(null)
   const ns = namespace || 'default'
 
-  const apply = async (text: string, template?: K8sTemplate) => {
+  const apply = async (text: string) => {
     setError(null)
     try {
-      await onApply({ action: 'apply', yaml: text, namespace: template ? '' : ns }, 'apply')
-      setPreview(null)
-      if (template) setDone(template)
-      else onDone(ns)
+      await onApply({ action: 'apply', yaml: text, namespace: ns }, 'apply')
+      onDone(ns)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -753,41 +784,10 @@ function Deploy({ namespace, onApply, onDone }: { namespace: string; onApply: Ac
 
   return (
     <>
-      {done && (
-        <div className="group k8s-done">
-          <CircleCheck size={20} className="is-ok" />
-          <span>
-            <strong>{done.name} {tr('deployed.')}</strong> {tr('Pods take a minute to pull their images. Open:')}
-          </span>
-          {done.opens?.map(o => (
-            <a key={o.nodePort} className="pill-btn" href={`http://${location.hostname}:${o.nodePort}`} target="_blank" rel="noreferrer">
-              <ExternalLink size={11} /> {o.label}
-            </a>
-          ))}
-          <button className="btn" onClick={() => onDone(done.namespace)}>
-            {tr('Watch the pods')}
-          </button>
-        </div>
-      )}
+      <p className="pane-note">
+        {tr('For your own Docker containers, use Apps from Docker: it moves them with their settings. Here you can start an image from a registry, or apply your own YAML.')}
+      </p>
       {error && <p className="form-error k8s-error">{error}</p>}
-
-      <h4 className="du-heading">{tr('Templates')}</h4>
-      <div className="k8s-templates">
-        {K8S_TEMPLATES.map(t => (
-          <div key={t.id} className={`group k8s-template ${t.id === 'lab' ? 'is-featured' : ''}`}>
-            <strong>{t.name}</strong>
-            <p>{t.description}</p>
-            <div className="k8s-template-actions">
-              <button className="btn" onClick={() => setPreview(t)}>
-                <FileCode size={13} /> {tr('View YAML')}
-              </button>
-              <button className="btn btn-primary" onClick={() => void apply(t.yaml, t)}>
-                <Rocket size={13} /> {tr('Deploy')}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
 
       <h4 className="du-heading">{tr('Quick deploy')}</h4>
       <form
@@ -821,18 +821,6 @@ function Deploy({ namespace, onApply, onDone }: { namespace: string; onApply: Ac
           </button>
         </div>
       </div>
-
-      {preview && (
-        <TextSheet
-          text={{ title: tr('{0} · YAML', preview.name), body: preview.yaml, command: 'kubectl apply -f lab.yaml' }}
-          onClose={() => setPreview(null)}
-          action={
-            <button className="btn btn-primary" onClick={() => void apply(preview.yaml, preview)}>
-              <Rocket size={13} /> {tr('Deploy')}
-            </button>
-          }
-        />
-      )}
     </>
   )
 }
@@ -841,25 +829,24 @@ function Deploy({ namespace, onApply, onDone }: { namespace: string; onApply: Ac
 
 const CONCEPTS: { term: string; text: string; command: string }[] = [
   { term: 'Cluster & Node', text: tr('A cluster is the set of machines Kubernetes manages; each machine is a node. Here it’s one node: this server.'), command: 'kubectl get nodes -o wide' },
-  { term: 'Pod', text: tr('The smallest unit: one or more containers that share an IP address and storage. Pods are disposable.'), command: 'kubectl get pods -n lab' },
-  { term: 'Deployment', text: tr('Keeps a number of identical pods (replicas) running through a ReplicaSet, and replaces them gradually on updates.'), command: 'kubectl get deployments -n lab' },
-  { term: 'StatefulSet', text: tr('Like a Deployment, for databases: stable pod names (db-0) and a volume of their own per pod.'), command: 'kubectl get statefulsets -n lab' },
-  { term: 'DaemonSet', text: tr('Runs exactly one pod on every node, for agents like node-exporter.'), command: 'kubectl get daemonsets -n lab' },
-  { term: 'Service', text: tr('A stable name and IP in front of a set of pods (chosen by labels), spreading traffic over them. NodePort also opens it on the server.'), command: 'kubectl get svc -n lab' },
-  { term: 'ConfigMap & Secret', text: tr('Configuration and passwords kept outside the image, given to pods as files or environment variables.'), command: 'kubectl get configmaps,secrets -n lab' },
-  { term: 'PersistentVolumeClaim', text: tr('A request for storage that outlives the pod, so the database keeps its data across restarts.'), command: 'kubectl get pvc -n lab' },
-  { term: 'Namespace', text: tr('A folder for resources: “lab” keeps the assignment apart from Kubernetes’ own kube-system.'), command: 'kubectl get namespaces' },
-  { term: 'Desired state', text: tr('You declare what should exist (YAML); controllers keep working until reality matches. That loop is orchestration.'), command: 'kubectl apply -f lab.yaml' },
+  { term: 'Pod', text: tr('The smallest unit: one or more containers that share an IP address and storage. Pods are disposable.'), command: 'kubectl get pods -n apps' },
+  { term: 'Deployment', text: tr('Keeps a number of identical pods (replicas) running through a ReplicaSet, and replaces them gradually on updates.'), command: 'kubectl get deployments -n apps' },
+  { term: 'StatefulSet', text: tr('Like a Deployment, for databases: stable pod names (db-0) and a volume of their own per pod.'), command: 'kubectl get statefulsets -A' },
+  { term: 'DaemonSet', text: tr('Runs exactly one pod on every node, for agents that watch the node itself.'), command: 'kubectl get daemonsets -A' },
+  { term: 'Service', text: tr('A stable name and IP in front of a set of pods (chosen by labels), spreading traffic over them. A LoadBalancer Service also opens its port on the server: that’s how a moved app keeps its address.'), command: 'kubectl get svc -n apps' },
+  { term: 'ConfigMap & Secret', text: tr('Configuration and passwords kept outside the image, given to pods as files or environment variables. A moved app’s environment goes into a Secret.'), command: 'kubectl get configmaps,secrets -n apps' },
+  { term: 'PersistentVolumeClaim', text: tr('A request for storage that outlives the pod. Moved apps use the same folders on the server as in Docker (hostPath) instead.'), command: 'kubectl get pvc -A' },
+  { term: 'Namespace', text: tr('A folder for resources: apps moved from Docker go into “apps”, apart from Kubernetes’ own kube-system.'), command: 'kubectl get namespaces' },
+  { term: 'Desired state', text: tr('You declare what should exist (YAML); controllers keep working until reality matches. That loop is orchestration.'), command: 'kubectl get deployment NAME -n apps -o yaml' },
 ]
 
 const EXERCISES: { title: string; steps: string; command: string }[] = [
-  { title: tr('1. Deploy the lab'), steps: tr('Deploy → Lab Stack. Watch Pods go from ContainerCreating to Running.'), command: 'kubectl apply -f lab.yaml && kubectl get pods -n lab -w' },
-  { title: tr('2. Load balancing'), steps: tr('Open the web NodePort and reload: the pod name on the page changes between replicas.'), command: 'curl -s http://SERVER:30080 | grep -o "web-[a-z0-9-]*"' },
-  { title: tr('3. Scaling'), steps: tr('Workloads → web → +/−. Kubernetes adds or removes pods to match.'), command: 'kubectl scale deployment web -n lab --replicas=5' },
-  { title: tr('4. Self-healing'), steps: tr('Pods → delete a web pod. A new one is created straight away.'), command: 'kubectl delete pod -n lab -l app=web --wait=false' },
-  { title: tr('5. Rolling update & rollback'), steps: tr('Right-click web → Update Image → nginx:1.26-alpine; then Roll Back.'), command: 'kubectl set image deployment/web nginx=nginx:1.26-alpine -n lab && kubectl rollout undo deployment/web -n lab' },
-  { title: tr('6. Persistence'), steps: tr('Create a table in Adminer (server db, user lab, password lab-password), delete pod db-0, check the table is still there.'), command: 'kubectl delete pod db-0 -n lab' },
-  { title: tr('7. Monitoring'), steps: tr('Open Grafana (admin/admin): the Server dashboard shows CPU, memory, network and disk from Prometheus.'), command: 'kubectl port-forward -n lab svc/grafana 3000:3000' },
+  { title: tr('1. Move an app'), steps: tr('Apps from Docker → Move… on one of your containers. Watch its pods go from ContainerCreating to Running.'), command: 'kubectl get pods -n apps -w' },
+  { title: tr('2. Scaling'), steps: tr('Apps from Docker → +/− beside the app. Kubernetes adds or removes copies (pods) to match.'), command: 'kubectl scale deployment NAME -n apps --replicas=3' },
+  { title: tr('3. Load balancing'), steps: tr('With several copies, the Service spreads requests over them: each copy is an endpoint.'), command: 'kubectl get endpointslices -n apps -l kubernetes.io/service-name=NAME' },
+  { title: tr('4. Self-healing'), steps: tr('Pods → delete one of the app’s pods. A new one is created straight away, and the app keeps answering.'), command: 'kubectl delete pod -n apps -l app=NAME --wait=false' },
+  { title: tr('5. Rolling update'), steps: tr('Build a new version of the image with Docker, then Update from Docker: the copies are replaced one at a time, without downtime.'), command: 'kubectl rollout status deployment/NAME -n apps' },
+  { title: tr('6. Rollback'), steps: tr('Workloads → right-click the app → Roll Back to Previous Version: the build before comes back.'), command: 'kubectl rollout undo deployment/NAME -n apps' },
 ]
 
 function Learn() {
@@ -885,7 +872,7 @@ function Learn() {
           </div>
         ))}
       </div>
-      <h4 className="du-heading">{tr('Exercises for the assignment')}</h4>
+      <h4 className="du-heading">{tr('Try it with a moved app')}</h4>
       <div className="group k8s-learn">
         {EXERCISES.map(e => (
           <div key={e.title} className="k8s-exercise">

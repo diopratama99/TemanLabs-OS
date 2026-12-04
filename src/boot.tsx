@@ -11,15 +11,18 @@ import { AuthGate } from './lib/auth'
 import { ContextMenuProvider } from './lib/contextMenu'
 import { SettingsProvider } from './lib/settings'
 import { SHELL } from './lib/shell'
+import { RootErrorBoundary } from './components/RootErrorBoundary'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <SettingsProvider>
-      <AuthGate>
-        <ContextMenuProvider>
-          {SHELL === 'mobile' ? <MobileApp /> : <App />}
-        </ContextMenuProvider>
-      </AuthGate>
-    </SettingsProvider>
+    <RootErrorBoundary>
+      <SettingsProvider>
+        <AuthGate>
+          <ContextMenuProvider>
+            {SHELL === 'mobile' ? <MobileApp /> : <App />}
+          </ContextMenuProvider>
+        </AuthGate>
+      </SettingsProvider>
+    </RootErrorBoundary>
   </StrictMode>,
 )

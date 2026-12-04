@@ -88,6 +88,8 @@ export interface WindowHost {
   /** The part of an app to show (a merged app's old name, opened): Network's Routers, say. */
   parts: Partial<Record<SystemWindowId, { part: string; nonce: number }>>
   openWindow: (id: WindowId | MergedId) => void
+  /** Opens an app at a part of it: Kubernetes at "move:<container>", say. */
+  openPart: (id: SystemWindowId, part: string) => void
   openAppWindow: (app: InstalledApp) => void
   openAppSettings: (app: InstalledApp, options?: { tab?: 'terminal'; update?: boolean }) => void
   openMedia: (path: string, kind: MediaKind) => void
@@ -185,10 +187,10 @@ export function renderSystemWindow(id: SystemWindowId, h: WindowHost) {
     case 'scheduler':
       return <ScheduledTasks />
     case 'kubernetes':
-      return <Kubernetes />
+      return <Kubernetes request={h.parts.kubernetes} />
     case 'sharing':
       return <Sharing stats={h.stats} request={h.shareRequest} />
     case 'activity':
-      return <SystemMonitor apps={h.apps} stats={h.stats} onOpenApp={h.openAppWindow} request={h.parts.activity} />
+      return <SystemMonitor apps={h.apps} stats={h.stats} onOpenApp={h.openAppWindow} onMoveToKubernetes={name => h.openPart('kubernetes', `move:${name}`)} request={h.parts.activity} />
   }
 }

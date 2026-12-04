@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
   ChevronDown,
   ChevronRight,
@@ -85,6 +86,8 @@ interface Props {
   apps: InstalledApp[]
   stats: SystemStats | null
   onOpenApp: (app: InstalledApp) => void
+  /** Opens Kubernetes, asking to move this container there. */
+  onMoveToKubernetes: (container: string) => void
 }
 
 type Tab = 'containers' | 'services' | 'processes' | 'ports' | 'history' | 'logs'
@@ -133,7 +136,7 @@ export function SystemMonitor({ request, ...props }: Props & { request?: { part:
   }
 }
 
-function ContainersView({ apps, stats, onOpenApp, tabs }: Props & { tabs: ReactNode }) {
+function ContainersView({ apps, stats, onOpenApp, onMoveToKubernetes, tabs }: Props & { tabs: ReactNode }) {
   const [containers, setContainers] = useState<ContainerInfo[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -203,6 +206,8 @@ function ContainersView({ apps, stats, onOpenApp, tabs }: Props & { tabs: ReactN
         onSelect: () => app && onOpenApp(app),
       },
       { label: tr('Copy Container ID'), icon: Copy, disabled: !c, onSelect: () => c && void copyText(c.id) },
+      'separator',
+      { label: tr('Move to Kubernetes…'), icon: ArrowRightLeft, disabled: !c, onSelect: () => c && onMoveToKubernetes(c.name) },
     ]
   }
 

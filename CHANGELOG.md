@@ -4,6 +4,22 @@ What changed in each release of TemanLabsOS. The release workflow puts a version
 
 Versions with `-beta` are released like any other (the installer and Software Update offer them); the final version of the same number is offered after its beta.
 
+## v0.8.1-beta
+
+### Added
+- Kubernetes moves your own Docker containers onto it: **Apps from Docker** (the first section) lists them, and Move shows what will happen before anything does: the port it keeps, how many copies run, the variables (kept in a Secret), the folders it uses and the YAML. The image is copied from Docker to Kubernetes, the Docker container is stopped but kept, and the app answers on the same port after a pause of a few seconds. A moved app runs as several copies; **Update** copies the image you built again in Docker and replaces the copies one at a time without the app going away, and each copy gets its own dated name so rolling back really goes back. **Move Back to Docker** removes it from Kubernetes and starts the Docker container as it was. An app that writes to a folder runs as one copy, and containers that can't move (apps from the App Center, TemanLabsOS's own, privileged ones, ones on the server's own network or with devices) say why.
+- System Monitor's container menu has **Move to Kubernetes…**, which opens that sheet.
+
+### Changed
+- Kubernetes opens on Apps from Docker instead of a guide: the Lab Stack templates and the coursework exercises are gone, Deploy keeps Quick Deploy and Apply YAML, and Learn explains the parts using an app you moved. Remove Kubernetes waits until no app is moved there.
+- The Downloader's form is laid out as labelled rows (what to save and its quality, where it goes and the folder), two columns in a wide window and one on a phone, with the playlist switch and the buttons on a line of their own. The quality is chosen from a pop-up menu instead of the browser's own list, and each download says its site by name (YouTube, TikTok) with a failure's reason beside it.
+- A video in Files' Gallery view plays with TemanLabsOS's own controls instead of the browser's: play and pause, a position bar to drag, sound, and a button to open it in the Video Player. The controls fade while it plays, and a video the browser can't play says so with a way to open it in the Video Player.
+
+### Fixed
+- A page that can't start no longer stays an empty blue background: it shows a spinner while the desktop loads over a slow connection, and if the desktop's script doesn't arrive or fails as it opens, what went wrong, with Reload (and resetting this browser's settings when it fails as it opens).
+- In Files' Gallery view, "This folder is empty." (and Loading…, or why a folder can't open) sits in the middle of the window instead of squeezed into the top right corner.
+- Clicking the preview in Gallery view no longer clears the chosen item, which made the preview vanish and stopped a playing video.
+
 ## v0.8.0-beta
 
 ### New

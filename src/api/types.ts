@@ -1029,6 +1029,48 @@ export interface K8sActionRequest {
   yaml?: string
 }
 
+/** A sentence with {0}, {1}… for its args, translated in the window. */
+export interface K8sMoveNote {
+  text: string
+  args?: string[]
+}
+
+/** What moving a Docker container to Kubernetes would make, and what stands in the way. */
+export interface K8sMovePlan {
+  container: string
+  /** Its name in Kubernetes (namespace "apps"). */
+  name: string
+  image: string
+  running: boolean
+  /** Published ports: each keeps its number on the server. */
+  ports: { host: number; container: number; protocol: string }[]
+  mounts: { source: string; target: string; readOnly: boolean; kind: string }[]
+  /** Environment variables it sets (they go into a Secret). */
+  env: number
+  /** Writes to a folder: one copy only. */
+  stateful: boolean
+  replicas: number
+  blockers: K8sMoveNote[]
+  warnings: K8sMoveNote[]
+  yaml: string
+  /** The image's name in Kubernetes: Docker's, with a dated tag so each build can be rolled back to. */
+  k8sImage: string
+}
+
+/** A Docker container that runs on Kubernetes now. */
+export interface K8sMovedApp {
+  name: string
+  container: string
+  image: string
+  desired: number
+  ready: number
+  ports: number[]
+  stateful: boolean
+  /** exited: as it should be; running: started again beside it; missing: removed, no way back. */
+  dockerState: 'exited' | 'running' | 'missing'
+  created: string
+}
+
 /** A container belonging to an installed app. */
 export interface AppContainer {
   id: string

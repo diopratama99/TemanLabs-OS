@@ -4,6 +4,8 @@ import { api } from '../api'
 import type { DownloadItem, DownloadMode, Downloads } from '../api/types'
 import { OpenDialog } from '../components/code/OpenDialog'
 import { MediaToolsGate } from '../components/MediaTools'
+import { PopUpButton } from '../components/PopUpButton'
+import { Switch } from '../components/Switch'
 import { copyText } from '../lib/clipboard'
 import { useContextMenu } from '../lib/contextMenu'
 import { formatFileDate } from '../lib/format'
@@ -32,6 +34,39 @@ const MODES: { id: DownloadMode; label: string }[] = [
 ]
 
 const DEVICE_KEY = 'downloader.device'
+
+// Sites by the names people know them by, whichever way yt-dlp reports them ("Youtube", "tiktok.com").
+const SITE_NAMES: Record<string, string> = {
+  youtube: 'YouTube',
+  youtu: 'YouTube',
+  tiktok: 'TikTok',
+  instagram: 'Instagram',
+  x: 'X',
+  twitter: 'X',
+  facebook: 'Facebook',
+  fb: 'Facebook',
+  reddit: 'Reddit',
+  twitch: 'Twitch',
+  kick: 'Kick',
+  pinterest: 'Pinterest',
+  soundcloud: 'SoundCloud',
+  vimeo: 'Vimeo',
+  threads: 'Threads',
+  bilibili: 'Bilibili',
+}
+
+function siteName(it: DownloadItem) {
+  let host = it.site ?? ''
+  if (!host) {
+    try {
+      host = new URL(it.url).hostname
+    } catch {
+      return ''
+    }
+  }
+  const key = host.toLowerCase().replace(/^(www|m|mobile|vm|vt)\./, '').split('.')[0]
+  return SITE_NAMES[key] ?? host.replace(/^www\./, '')
+}
 
 const kindOf = (file: string): MediaKind | null => {
   const ext = file.split('.').pop()?.toLowerCase() ?? ''
@@ -312,57 +347,72 @@ function DownloaderMain({ onOpenMedia, onShowInFiles, tabs }: Props) {
             spellCheck={false}
             autoFocus
           />
-          <div className="dlr-options">
-            <div className="segmented" role="radiogroup" aria-label={tr('What to save')}>
-              {MODES.map(m => (
-                <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={mode === m.id ? 'is-active' : ''} onClick={() => setMode(m.id)}>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            {mode === 'video' && (
-              <select value={quality} onChange={e => setQuality(e.target.value)} aria-label={tr('Quality')}>
-                {QUALITIES.map(q => (
-                  <option key={q.id} value={q.id}>
-                    {q.label}
-                  </option>
+          {/* What to save and where, as labelled rows: two columns in a wide window, one on a phone. */}
+          <div className="dlr-opts">
+            <div className="dlr-opt">
+              <span className="dlr-opt-label">{tr('Save as')}</span>
+              <div className="segmented dlr-seg" role="radiogroup" aria-label={tr('What to save')}>
+                {MODES.map(m => (
+                  <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={mode === m.id ? 'is-active' : ''} onClick={() => setMode(m.id)}>
+                    {m.label}
+                  </button>
                 ))}
-              </select>
-            )}
-            <label className="dlr-check">
-              <input type="checkbox" checked={playlist} onChange={e => setPlaylist(e.target.checked)} /> {tr('Whole playlist or profile')}
-            </label>
-          </div>
-          <div className="dlr-options">
-            <span className="dlr-label">{tr('Save to')}</span>
-            <div className="segmented" role="radiogroup" aria-label={tr('Save to')}>
-              <button type="button" role="radio" aria-checked={!device} className={!device ? 'is-active' : ''} onClick={() => setDevice(false)}>
-                <Server size={12} /> {tr('Server')}
-              </button>
-              <button type="button" role="radio" aria-checked={device} className={device ? 'is-active' : ''} onClick={() => setDevice(true)}>
-                <MonitorSmartphone size={12} /> {tr('This Device')}
-              </button>
+              </div>
             </div>
-            {!device && data && (
-              <button type="button" className="dlr-folder" onClick={() => setChoosingFolder(true)} title={data.folder}>
-                <FolderOpen size={13} /> {displayName(data.folder)}
-              </button>
-            )}
-            <span className="tb-spacer" />
-            <button
-              type="button"
-              className="btn"
-              disabled={urls.length !== 1}
-              onClick={() => setBrowsing(urls[0])}
-              title={tr('See what’s on a profile, channel or playlist and choose what to save')}
-            >
-              <LayoutGrid size={13} /> {tr('Choose Items…')}
-            </button>
-            <button className="btn btn-primary" disabled={!urls.length || adding}>
-              {adding ? <LoaderCircle size={13} className="spin" /> : <Download size={13} />} {urls.length > 1 ? tr('Download {0}', urls.length) : tr('Download')}
-            </button>
+            <div className="dlr-opt">
+              <span className="dlr-opt-label">{tr('Quality')}</span>
+              {mode === 'video' ? (
+                <span className="dlr-popup">
+                  <PopUpButton value={quality} aria-label={tr('Quality')} options={QUALITIES.map(q => ({ value: q.id, label: q.label }))} onChange={setQuality} />
+                </span>
+              ) : (
+                <span className="dlr-opt-value">{mode === 'audio' ? tr('Best available') : tr('As posted')}</span>
+              )}
+            </div>
+            <div className="dlr-opt">
+              <span className="dlr-opt-label">{tr('Save to')}</span>
+              <div className="segmented dlr-seg" role="radiogroup" aria-label={tr('Save to')}>
+                <button type="button" role="radio" aria-checked={!device} className={!device ? 'is-active' : ''} onClick={() => setDevice(false)}>
+                  <Server size={12} /> {tr('Server')}
+                </button>
+                <button type="button" role="radio" aria-checked={device} className={device ? 'is-active' : ''} onClick={() => setDevice(true)}>
+                  <MonitorSmartphone size={12} /> {tr('This Device')}
+                </button>
+              </div>
+            </div>
+            <div className="dlr-opt">
+              <span className="dlr-opt-label">{tr('Folder')}</span>
+              {device ? (
+                <span className="dlr-opt-value">{tr('This browser’s downloads')}</span>
+              ) : (
+                <button type="button" className="dlr-folder" onClick={() => setChoosingFolder(true)} title={data?.folder} disabled={!data}>
+                  <FolderOpen size={13} />
+                  <span>{data ? displayName(data.folder) : '…'}</span>
+                </button>
+              )}
+            </div>
           </div>
           {device && <p className="dlr-note">{tr('The server fetches it, then this browser saves it on this device. It waits on the server a day at most.')}</p>}
+          <div className="dlr-foot">
+            <div className="dlr-playlist">
+              <Switch label={tr('Whole playlist or profile')} checked={playlist} onChange={setPlaylist} />
+              <span onClick={() => setPlaylist(!playlist)}>{tr('Whole playlist or profile')}</span>
+            </div>
+            <span className="dlr-buttons">
+              <button
+                type="button"
+                className="btn"
+                disabled={urls.length !== 1}
+                onClick={() => setBrowsing(urls[0])}
+                title={tr('See what’s on a profile, channel or playlist and choose what to save')}
+              >
+                <LayoutGrid size={13} /> {tr('Choose Items…')}
+              </button>
+              <button className="btn btn-primary" disabled={!urls.length || adding}>
+                {adding ? <LoaderCircle size={13} className="spin" /> : <Download size={13} />} {urls.length > 1 ? tr('Download {0}', urls.length) : tr('Download')}
+              </button>
+            </span>
+          </div>
         </form>
         {error && <p className="form-error">{error}</p>}
 
@@ -470,10 +520,14 @@ function DownloadRow({
       </span>
       <span className="dlr-main">
         <strong title={it.url}>{it.title || it.url}</strong>
-        <small>
-          {[it.site, it.uploader].filter(Boolean).join(' · ')}
-          {status ? ` — ${status}` : ''}
-        </small>
+        {it.status === 'failed' ? (
+          <small className="dlr-failed">
+            {siteName(it) && `${siteName(it)} · `}
+            <span className="dlr-error">{it.error || tr('It didn’t work.')}</span>
+          </small>
+        ) : (
+          <small>{[siteName(it), it.uploader, status].filter(Boolean).join(' · ')}</small>
+        )}
         {running && (
           <span className="dlr-bar">
             <i style={{ width: `${Math.max(2, it.percent)}%` }} />

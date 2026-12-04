@@ -55,6 +55,8 @@ import type {
   AppConfig,
   AppUpdates,
   K8sActionRequest,
+  K8sMovedApp,
+  K8sMovePlan,
   K8sResources,
   K8sStatus,
   AptUpdate,
@@ -236,6 +238,16 @@ export const httpApi = {
   k8sAction: (a: K8sActionRequest) => request<{ output: string; command: string }>('POST', '/api/k8s/action', { json: a }),
   k8sText: (view: 'logs' | 'describe' | 'yaml', kind: string, name: string, namespace: string) =>
     request<{ text: string; command: string }>('GET', `/api/k8s/text/${view}${query({ kind, name, namespace })}`),
+  /** Docker containers moved to Kubernetes. */
+  k8sMoved: () => request<K8sMovedApp[]>('GET', '/api/k8s/moved'),
+  k8sMovePlan: (container: string, replicas: number) =>
+    request<K8sMovePlan>('GET', `/api/k8s/move/${encodeURIComponent(container)}${query({ replicas: String(replicas) })}`),
+  /** Starts the move (job "k8s-move"). */
+  k8sMove: (container: string, replicas: number) => request<void>('POST', '/api/k8s/move', { json: { container, replicas } }),
+  /** Starts moving it back to Docker (job "k8s-move"). */
+  k8sMoveBack: (name: string) => request<void>('POST', '/api/k8s/move-back', { json: { name } }),
+  /** Starts taking a new build of its image from Docker (job "k8s-move"). */
+  k8sMoveUpdate: (name: string) => request<void>('POST', '/api/k8s/move-update', { json: { name } }),
 
   // A job that hasn't written anything yet still has a log to read.
   job: async (kind: string) => {

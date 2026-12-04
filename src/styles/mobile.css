@@ -1396,22 +1396,6 @@ button.m-row:active,
   font-size: 13px;
 }
 
-/* Downloader: Choose Items and Download share a line of their own, under where it saves. */
-[data-shell='mobile'] .dlr-options > .tb-spacer {
-  flex-basis: 100%;
-  height: 0;
-}
-
-[data-shell='mobile'] .dlr-options > .btn {
-  flex: 1 1 0;
-  height: 36px;
-  justify-content: center;
-}
-
-[data-shell='mobile'] .dlr-options .segmented button {
-  white-space: nowrap;
-}
-
 /* A download's name and what's known of it are read whole, on two lines if need be. */
 [data-shell='mobile'] .dlr-main strong {
   display: -webkit-box;
@@ -1457,4 +1441,45 @@ button.m-row:active,
 /* Video Player: Loop is in the ⋯ menu beside the title, so the controls keep their room. */
 [data-shell='mobile'] .vp-loop {
   display: none;
+}
+
+/* Kubernetes' Apps from Docker: a moved app's controls go under its name; Move is its icon. */
+[data-shell='mobile'] .k8s-apps-list .k8s-kind {
+  display: none;
+}
+
+[data-shell='mobile'] .k8s-moved > .k8s-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+[data-shell='mobile'] .k8s-moved .k8s-main {
+  flex-basis: 100%;
+}
+
+[data-shell='mobile'] .k8s-moved .k8s-ready {
+  flex: 1;
+  width: auto;
+}
+
+[data-shell='mobile'] .k8s-moved .k8s-ready i,
+[data-shell='mobile'] .k8s-update-btn {
+  display: none;
+}
+
+[data-shell='mobile'] .k8s-moved-warn {
+  margin-left: 14px;
+}
+
+[data-shell='mobile'] .k8s-move-label {
+  display: none;
+}
+
+[data-shell='mobile'] .k8s-move-facts {
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+[data-shell='mobile'] .k8s-move-facts dd {
+  margin-bottom: 8px;
 }

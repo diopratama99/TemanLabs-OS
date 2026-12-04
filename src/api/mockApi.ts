@@ -3,7 +3,7 @@
 import { fileKind, isTextFile } from '../lib/fileTypes'
 import { ApiError, type Api, type UploadOptions } from './httpApi'
 import { catalog, contents, files, initialInstalled, nextStats } from './mock'
-import { mockK8s, mockSystem } from './mockSystem'
+import { mockK8s, mockSelfBuiltContainers, mockSystem } from './mockSystem'
 import type {
   AppStatus,
   CustomAppSpec,
@@ -510,7 +510,7 @@ export const mockApi: Api = {
               pids: 12,
             }
           : null,
-    }))
+    })).concat(mockSelfBuiltContainers())
   },
 
   async containerAction(id: string, action: 'start' | 'stop' | 'restart') {

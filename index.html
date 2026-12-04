@@ -14,9 +14,16 @@
     <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <title>TemanLabsOS</title>
+    <!-- Until the desktop's script arrives (a while over a slow connection): a spinner, not a blank page. -->
+    <style>
+      html { background: #1a2350; }
+      .boot-wait { position: fixed; inset: 0; display: grid; place-items: center; }
+      .boot-wait i { width: 28px; height: 28px; border: 3px solid rgba(255, 255, 255, 0.22); border-top-color: #fff; border-radius: 50%; animation: boot-spin 0.9s linear infinite; }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot-wait" aria-label="Loading"><i></i></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

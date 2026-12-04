@@ -778,6 +778,10 @@ export default function App() {
       setRemuxRequest({ path, nonce: Date.now() })
       openWindow('remux')
     },
+    openPart: (id, part) => {
+      setParts(p => ({ ...p, [id]: { part, nonce: Date.now() } }))
+      openWindow(id)
+    },
     runInTerminal: text => {
       setTerminalInput({ text, nonce: Date.now() })
       openWindow('terminal')

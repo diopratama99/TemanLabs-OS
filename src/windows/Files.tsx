@@ -69,6 +69,7 @@ import { tr } from '../lib/i18n'
 import { useMobileBack } from '../lib/mobileBack'
 import { SHELL } from '../lib/shell'
 import { KIND_COLOR, KIND_ICON } from '../lib/fileKinds'
+import { PreviewVideo } from '../components/PreviewVideo'
 
 
 const KIND_NOUN: Record<FileKind, string> = {
@@ -846,8 +847,14 @@ export function Files({ onOpenFile, onOpenFolder, onOpenMedia, onShareFolder, on
     }
     if (view === 'gallery') {
       return (
-        <div className="file-gallery">
-          <GalleryPreview entry={galleryItem} path={galleryItem ? pathOf(galleryItem) : ''} kind={galleryItem ? kindLabel(galleryItem) : ''} />
+        // A click on the preview (playing a video, say) keeps the item chosen: Gallery always shows one.
+        <div className="file-gallery" onClick={e => e.stopPropagation()}>
+          <GalleryPreview
+            entry={galleryItem}
+            path={galleryItem ? pathOf(galleryItem) : ''}
+            kind={galleryItem ? kindLabel(galleryItem) : ''}
+            onOpenVideo={() => galleryItem && onOpenMedia(pathOf(galleryItem), 'video')}
+          />
           <div className="file-strip" role="listbox">
             {sorted.map(entry => (
               <div key={keyOf(entry)} className={`file-strip-item ${stateClass(entry)}`} {...entryProps(entry)}>
@@ -1093,7 +1100,7 @@ export function Files({ onOpenFile, onOpenFolder, onOpenMedia, onShareFolder, on
 }
 
 /** The large preview of Gallery view: the photo itself, a playable video, or the item's details. */
-function GalleryPreview({ entry, path, kind }: { entry: FileEntry | null; path: string; kind: string }) {
+function GalleryPreview({ entry, path, kind, onOpenVideo }: { entry: FileEntry | null; path: string; kind: string; onOpenVideo: () => void }) {
   if (!entry) return <div className="file-preview" />
   const Icon = KIND_ICON[entry.kind]
   return (
@@ -1102,7 +1109,7 @@ function GalleryPreview({ entry, path, kind }: { entry: FileEntry | null; path: 
         {entry.kind === 'image' ? (
           <img src={api.rawFileUrl(path)} alt={entry.name} draggable={false} />
         ) : entry.kind === 'video' ? (
-          <video src={api.rawFileUrl(path)} poster={api.thumbUrl(path, `${entry.size ?? 0}-${entry.modified}`) ?? undefined} controls preload="none" />
+          <PreviewVideo src={api.rawFileUrl(path)} poster={api.thumbUrl(path, `${entry.size ?? 0}-${entry.modified}`) ?? undefined} onOpen={onOpenVideo} />
         ) : (
           <Icon size={120} strokeWidth={1} color={KIND_COLOR[entry.kind]} fill={KIND_COLOR[entry.kind]} fillOpacity={0.14} />
         )}

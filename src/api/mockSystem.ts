@@ -22,6 +22,9 @@ import type {
   ConvertTask,
   MediaProbe,
   K8sActionRequest,
+  ContainerInfo,
+  K8sMovedApp,
+  K8sMovePlan,
   K8sPod,
   K8sResources,
   K8sService,
@@ -444,6 +447,7 @@ export const mockSystem = {
   },
   remoteUrl: (): string | null => null,
   async job(kind: string) {
+    if (kind === 'k8s-move' && k8sMoveJob) return k8sMoveJob
     return kind === aptJob.kind ? aptJob : { kind, running: false, log: [] }
   },
   async updates() {
@@ -1042,7 +1046,6 @@ export const mockSystem = {
 
 // ----- A pretend k3s cluster: scaling and self-healing behave roughly like the real thing -----
 const rand = () => Math.random().toString(36).slice(2, 7)
-const ago = (min: number) => new Date(now() - min * 60e3).toISOString()
 let k8sWorkloads: K8sWorkload[] = []
 let k8sPods: K8sPod[] = []
 let k8sServices: K8sService[] = []
@@ -1059,20 +1062,179 @@ function reconcile() {
   }
 }
 
-function addLab() {
-  const mk = (kind: K8sWorkload['kind'], name: string, image: string, desired: number): K8sWorkload => ({ kind, name, namespace: 'lab', desired, ready: 0, updated: 0, images: [image], created: ago(5) })
-  k8sWorkloads = [mk('Deployment', 'web', 'nginx:1.27-alpine', 3), mk('StatefulSet', 'db', 'postgres:16-alpine', 1), mk('Deployment', 'adminer', 'adminer:4', 1), mk('DaemonSet', 'node-exporter', 'prom/node-exporter:v1.8.2', 1), mk('Deployment', 'prometheus', 'prom/prometheus:v2.54.1', 1), mk('Deployment', 'grafana', 'grafana/grafana:11.2.0', 1)]
-  const svc = (name: string, port: number, nodePort?: number): K8sService => ({ name, namespace: 'lab', type: nodePort ? 'NodePort' : 'ClusterIP', clusterIP: `10.43.0.${port % 250}`, ports: [{ port, targetPort: String(port), nodePort, protocol: 'TCP' }], selector: { app: name }, created: ago(5) })
-  k8sServices = [svc('web', 80, 30080), svc('db', 5432), svc('adminer', 8080, 30081), svc('node-exporter', 9100), svc('prometheus', 9090, 30090), svc('grafana', 3000, 30300)]
-  reconcile()
+// Containers built on the server (not from the App Center): these can move to Kubernetes.
+const selfBuilt: (ContainerInfo & { compose?: string; volume?: string; restart: string })[] = [
+  { id: 'landing00000000000000', name: 'my-landing', image: 'my-landing', state: 'running', status: 'Up 3 days', appId: 'my-landing', created: Math.floor(now() / 1000) - 3 * 86400, ports: ['0.0.0.0:3014→80/tcp'], stats: null, compose: 'my-landing', restart: 'unless-stopped' },
+  { id: 'blog0000000000000000', name: 'blog', image: 'ghcr.io/me/blog:2.1', state: 'running', status: 'Up 5 days', appId: 'blog', created: Math.floor(now() / 1000) - 5 * 86400, ports: ['0.0.0.0:3020→2368/tcp'], stats: null, volume: '/DATA/AppData/blog', restart: 'always' },
+]
+let k8sMoved: K8sMovedApp[] = []
+let k8sMoveJob: Job | null = null
+
+/** The self-built containers, for the container list (with Docker's state after a move). */
+export const mockSelfBuiltContainers = (): ContainerInfo[] => selfBuilt.map(({ compose: _c, volume: _v, restart: _r, ...c }) => c)
+
+function mockMoveJob(title: string, lines: string[], done: () => void) {
+  k8sMoveJob = { kind: 'k8s-move', title, running: true, started: new Date().toISOString(), exit: 0, log: [lines[0]] }
+  lines.slice(1).forEach((line, i) =>
+    setTimeout(() => {
+      if (!k8sMoveJob) return
+      const last = i === lines.length - 2
+      if (last) done()
+      k8sMoveJob = { ...k8sMoveJob, log: [...k8sMoveJob.log, line], running: !last }
+    }, 700 * (i + 1)),
+  )
+}
+
+function mockPlan(id: string, replicas: number): K8sMovePlan {
+  const c = selfBuilt.find(x => x.id === id || x.name === id)
+  const name = c?.name ?? id.replace(/0+$/, '')
+  if (!c)
+    return { container: name, name, image: `${name}:latest`, running: true, ports: [], mounts: [], env: 0, stateful: false, replicas: 1, warnings: [], yaml: '', k8sImage: '', blockers: [{ text: 'It was installed from the App Center, which updates it as a Docker container.' }] }
+  const [host, inside] = c.ports[0].replace(/^.*:/, '').replace('/tcp', '').split('→').map(Number)
+  const stateful = !!c.volume
+  const n = stateful ? 1 : Math.max(1, Math.min(10, replicas))
+  const image = c.image.includes(':') ? c.image : `${c.image}:latest`
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+  const k8sImage = `${image}-${stamp}`
+  const yaml = `apiVersion: v1
+kind: Namespace
+metadata:
+  name: apps
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${name}
+  namespace: apps
+  labels:
+    app: ${name}
+    temanlabs.io/from-docker: ${name}
+  annotations:
+    temanlabs.io/docker-container: ${name}
+    temanlabs.io/docker-restart: ${c.restart}
+spec:
+  replicas: ${n}
+  selector:
+    matchLabels:
+      app: ${name}
+  strategy:
+${stateful ? '    type: Recreate' : '    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0'}
+  template:
+    metadata:
+      labels:
+        app: ${name}
+    spec:
+      containers:
+        - name: ${name}
+          image: ${k8sImage}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: ${inside}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: ${inside}
+            periodSeconds: 3${stateful ? `\n          volumeMounts:\n            - mountPath: /var/lib/ghost/content\n              name: data-1\n      volumes:\n        - name: data-1\n          hostPath:\n            path: ${c.volume}` : ''}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${name}
+  namespace: apps
+spec:
+  type: LoadBalancer
+  selector:
+    app: ${name}
+  ports:
+    - name: tcp-${host}
+      port: ${host}
+      targetPort: ${inside}
+      protocol: TCP
+`
+  return {
+    container: c.name,
+    name,
+    image: c.image,
+    running: c.state === 'running',
+    ports: [{ host, container: inside, protocol: 'TCP' }],
+    mounts: c.volume ? [{ source: c.volume, target: '/var/lib/ghost/content', readOnly: false, kind: 'bind' }] : [],
+    env: stateful ? 3 : 0,
+    stateful,
+    replicas: n,
+    blockers: k8sMoved.some(m => m.name === name) ? [{ text: 'Kubernetes already has an app called {0}.', args: [name] }] : [],
+    warnings: c.compose
+      ? [{ text: 'It’s started by Docker Compose ({0}): running docker compose up there again starts the Docker one next to it. To update it, build the image and use Update from Docker.', args: [c.compose] }]
+      : [],
+    yaml,
+    k8sImage,
+  }
 }
 
 export const mockK8s = {
+  async k8sMoved(): Promise<K8sMovedApp[]> {
+    return k8sMoved.map(m => ({ ...m, dockerState: selfBuilt.find(c => c.name === m.container)?.state === 'running' ? 'running' : 'exited' }))
+  },
+  async k8sMovePlan(container: string, replicas: number) {
+    await delay(300)
+    return mockPlan(container, replicas)
+  },
+  async k8sMove(container: string, replicas: number) {
+    const p = mockPlan(container, replicas)
+    if (p.blockers.length) throw new Error(p.blockers[0].text)
+    mockMoveJob(`Moving ${p.container} to Kubernetes`, [
+      `Copying the image ${p.image} from Docker to Kubernetes…`,
+      `$ kubectl apply -f - (namespace apps: Deployment, Service)`,
+      `  namespace/apps unchanged`,
+      `  deployment.apps/${p.name} created`,
+      `  service/${p.name} created`,
+      `Stopping the Docker container ${p.container} (it’s kept, to move back to)…`,
+      `Waiting for ${p.replicas} ${p.replicas === 1 ? 'copy' : 'copies'} to start…`,
+      `Port ${p.ports[0].host} answers.`,
+      `Done: ${p.name} runs on Kubernetes.`,
+    ], () => {
+      const c = selfBuilt.find(x => x.name === p.container)!
+      c.state = 'exited'
+      c.status = 'Exited (0) just now'
+      k8sMoved.push({ name: p.name, container: p.container, image: p.image.includes(':') ? p.image : `${p.image}:latest`, desired: p.replicas, ready: p.replicas, ports: p.ports.map(x => x.host), stateful: p.stateful, dockerState: 'exited', created: new Date().toISOString() })
+      k8sWorkloads.push({ kind: 'Deployment', name: p.name, namespace: 'apps', desired: p.replicas, ready: 0, updated: 0, images: [p.image], created: new Date().toISOString() })
+      k8sServices.push({ name: p.name, namespace: 'apps', type: 'LoadBalancer', clusterIP: '10.43.12.7', ports: [{ port: p.ports[0].host, targetPort: String(p.ports[0].container), nodePort: 31014, protocol: 'TCP' }], selector: { app: p.name }, created: new Date().toISOString() })
+      reconcile()
+    })
+  },
+  async k8sMoveBack(name: string) {
+    const m = k8sMoved.find(x => x.name === name)
+    if (!m) throw new Error(`${name} wasn’t moved from Docker`)
+    mockMoveJob(`Moving ${m.container} back to Docker`, [
+      `Removing ${name} from Kubernetes…`,
+      `$ kubectl delete deployment,service,secret -n apps -l temanlabs.io/from-docker=${name} --wait=true --timeout=90s`,
+      `Starting the Docker container ${m.container}…`,
+      `Port ${m.ports[0]} answers.`,
+      `Done: ${m.container} runs on Docker again.`,
+    ], () => {
+      const c = selfBuilt.find(x => x.name === m.container)!
+      c.state = 'running'
+      c.status = 'Up 1 second'
+      k8sMoved = k8sMoved.filter(x => x !== m)
+      k8sWorkloads = k8sWorkloads.filter(w => !(w.namespace === 'apps' && w.name === name))
+      k8sServices = k8sServices.filter(s => !(s.namespace === 'apps' && s.name === name))
+      reconcile()
+    })
+  },
+  async k8sMoveUpdate(name: string) {
+    const m = k8sMoved.find(x => x.name === name)
+    if (!m) throw new Error(`${name} wasn’t moved from Docker`)
+    mockMoveJob(`Updating ${name} from Docker`, [
+      `Copying the image ${m.image} from Docker to Kubernetes…`,
+      `$ kubectl rollout restart deployment/${name} -n apps`,
+      m.stateful ? 'Replacing it (it writes to a folder, so the old copy stops first)…' : 'Replacing the copies one at a time; the app keeps answering…',
+      `Done: ${name} runs the new build.`,
+    ], () => {})
+  },
   async k8s(): Promise<K8sStatus> {
     return {
       installed: true,
       running: true,
-      namespaces: ['default', 'kube-system', ...(k8sWorkloads.length ? ['lab'] : [])],
+      namespaces: [...new Set(['default', 'kube-system', ...k8sWorkloads.map(w => w.namespace)])],
       nodes: [{ name: 'teman-server', ready: true, roles: 'control-plane, master', version: 'v1.31.4+k3s1', ip: '192.168.1.20', os: 'Ubuntu 24.04 LTS', runtime: 'containerd://1.7.23-k3s2', cpu: '8', memory: '16Gi', cpuUse: '210m', cpuPct: '3%', memUse: '1480Mi', memPct: '9%', podsLimit: '110' }],
     }
   },
@@ -1084,7 +1246,7 @@ export const mockK8s = {
       workloads: inNs(k8sWorkloads),
       pods: inNs(k8sPods),
       services: inNs(k8sServices),
-      volumes: k8sWorkloads.length ? inNs([{ name: 'data-db-0', namespace: 'lab', status: 'Bound', capacity: '1Gi', storageClass: 'local-path', volume: 'pvc-1a2b', created: ago(5) }]) : [],
+      volumes: [],
       events: k8sPods.slice(-6).map(p => ({ type: 'Normal', reason: 'Started', object: `pod/${p.name}`, message: 'Started container', count: 1, last: p.created, namespace: p.namespace })),
       command: `kubectl get deployments,statefulsets,daemonsets,pods,services,pvc -o json ${namespace ? `-n ${namespace}` : '--all-namespaces'}`,
     }
@@ -1093,9 +1255,16 @@ export const mockK8s = {
     await delay(300)
     const w = k8sWorkloads.find(x => x.name === a.name && x.namespace === (a.namespace || 'default'))
     switch (a.action) {
-      case 'apply':
-        addLab()
-        return { output: 'namespace/lab created\ndeployment.apps/web created\n…', command: 'kubectl apply -f -' }
+      case 'apply': {
+        const yaml = a.yaml ?? ''
+        const name = /name:\s*([a-z0-9-]+)/.exec(yaml)?.[1] ?? 'example'
+        const image = /image:\s*(\S+)/.exec(yaml)?.[1]
+        const ns = a.namespace || 'default'
+        if (image && !k8sWorkloads.some(x => x.name === name && x.namespace === ns))
+          k8sWorkloads.push({ kind: 'Deployment', name, namespace: ns, desired: Number(/replicas:\s*(\d+)/.exec(yaml)?.[1] ?? 1), ready: 0, updated: 0, images: [image], created: new Date().toISOString() })
+        reconcile()
+        return { output: `deployment.apps/${name} created`, command: `kubectl apply -f - -n ${ns}` }
+      }
       case 'scale':
         if (w) w.desired = a.replicas ?? w.desired
         reconcile()

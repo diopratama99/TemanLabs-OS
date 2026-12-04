@@ -222,6 +222,10 @@ export function MobileApp() {
       setRemuxRequest({ path, nonce: Date.now() })
       open('remux')
     },
+    openPart: (id, part) => {
+      setParts(p => ({ ...p, [id]: { part, nonce: Date.now() } }))
+      open(id)
+    },
     runInTerminal: text => {
       setTerminalInput({ text, nonce: Date.now() })
       open('terminal')

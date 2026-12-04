@@ -135,7 +135,7 @@ The full guide (requirements, updating, configuration, development, troubleshoot
 | **Settings → Applications** | Every installed app on one page: start and stop, its address, **whether it starts with the server**, updates, and its **health**: responding or not, uptime over 24 hours, 7 and 30 days, past outages, and **restart when it stops responding**. A Node.js app run by pm2 can **move into Docker** (same files, Node version and user; put back by itself if it doesn't answer), and back. |
 | **App windows** | Apps open in their own window. Apps that refuse to be embedded are shown through a built-in proxy, and apps behind an HTTP Basic login (such as Supabase Studio) are **signed in from the window** instead of the browser's dialog. |
 | **System Monitor** | CPU, memory, network and disk per container, systemd services, processes and listening ports, and **History**: an hour to 30 days of CPU, memory, temperature, network, disk and power, with the busiest moments. |
-| **Kubernetes** | Install k3s, then manage Deployments, StatefulSets, DaemonSets, Pods, Services, PVCs and Events: scale, rolling update and rollback, logs, describe and YAML. |
+| **Kubernetes** | Install k3s and **move your own Docker containers onto it** on the same port: several copies, updates from what you build in Docker without downtime, rollback, and back to Docker in one click. Then manage Deployments, StatefulSets, DaemonSets, Pods, Services, PVCs and Events: scale, logs, describe and YAML. |
 
 ### Files & media
 | App | What it does |
@@ -204,7 +204,7 @@ The full guide (requirements, updating, configuration, development, troubleshoot
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/monitor.png" alt="System Monitor" /><p align="center"><b>System Monitor</b>: statistics per container</p></td>
-    <td width="50%"><img src="docs/screenshots/kubernetes.png" alt="Kubernetes" /><p align="center"><b>Kubernetes</b>: a k3s cluster, explained as you go</p></td>
+    <td width="50%"><img src="docs/screenshots/kubernetes.png" alt="Kubernetes" /><p align="center"><b>Kubernetes</b>: move a Docker container onto k3s and back</p></td>
   </tr>
 </table>
 
