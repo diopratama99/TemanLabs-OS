@@ -30,3 +30,28 @@ func TestNewerVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestChangelogSection(t *testing.T) {
+	log := "# Changelog\r\n\r\nIntro.\r\n\r\n## v1.1.0\r\n\r\n### Fixed\r\n- A thing.\r\n\r\n## v1.0.0\r\n\r\n- First.\r\n"
+	if got, want := changelogSection(log, "v1.1.0"), "### Fixed\n- A thing."; got != want {
+		t.Errorf("v1.1.0: got %q, want %q", got, want)
+	}
+	if got, want := changelogSection(log, "v1.0.0"), "- First."; got != want {
+		t.Errorf("v1.0.0: got %q, want %q", got, want)
+	}
+	if got := changelogSection(log, "v2.0.0"); got != "" {
+		t.Errorf("missing tag: got %q", got)
+	}
+}
+
+func TestCheckReleaseWeb(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs github.com")
+	}
+	s := &server{cfg: &Config{}}
+	st := s.checkReleaseWeb(t.Context(), releaseStatus{Current: version})
+	t.Logf("latest %s, url %s, binary %s, notes %d bytes, error %q", st.Latest, st.URL, st.binaryURL, len(st.Notes), st.Error)
+	if st.Error != "" || st.Latest == "" || st.binaryURL == "" || st.Notes == "" {
+		t.Errorf("incomplete: %+v", st)
+	}
+}

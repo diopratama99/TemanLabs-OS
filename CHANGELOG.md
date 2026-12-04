@@ -4,6 +4,11 @@ What changed in each release of TemanLabsOS. The release workflow puts a version
 
 Versions with `-beta` are released like any other (the installer and Software Update offer them); the final version of the same number is offered after its beta.
 
+## v0.8.2-beta
+
+### Fixed
+- Checking for updates no longer fails with "GitHub: 403 Forbidden". GitHub's API answers only 60 questions an hour from one internet address, which a whole neighbourhood can share; past that, TemanLabsOS reads the latest release, its files and its notes from GitHub's release pages instead.
+
 ## v0.8.1-beta
 
 ### Added

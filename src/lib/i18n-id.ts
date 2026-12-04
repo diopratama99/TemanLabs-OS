@@ -1852,6 +1852,8 @@ export const ID: Record<string, string> = {
   "Updates": "Pembaruan",
   "Updates to": "Pembaruan untuk",
   "Updates: {0}.": "Pembaruan: {0}.",
+  "GitHub is limiting update checks from this address for now; try again in an hour": "GitHub sedang membatasi pemeriksaan pembaruan dari alamat ini; coba lagi sejam lagi",
+  "no release published yet": "belum ada rilis yang diterbitkan",
   "Updating…": "Memperbarui…",
   "Upload": "Unggah",
   "Upload files or a folder": "Upload file atau folder",

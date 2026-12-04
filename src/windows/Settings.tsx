@@ -595,7 +595,7 @@ function AboutUpdate() {
         // The result, when it was checked, then the button on its own line.
         <div className="about-check">
           {(status?.error || status?.latest) && (
-            <p className="about-dim">{status.error ? tr('Updates: {0}.', status.error) : tr('TemanLabsOS is up to date.')}</p>
+            <p className="about-dim">{status.error ? tr('Updates: {0}.', tr(status.error)) : tr('TemanLabsOS is up to date.')}</p>
           )}
           {status?.checked && !checking && (
             <small className="about-checked">

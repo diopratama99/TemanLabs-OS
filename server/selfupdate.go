@@ -49,15 +49,18 @@ var releases = struct {
 	last releaseStatus
 }{}
 
+func (s *server) updateRepo() string {
+	if s.cfg.UpdateRepo != "" {
+		return s.cfg.UpdateRepo
+	}
+	return defaultUpdateRepo
+}
+
 func (s *server) releaseAPI() string {
 	if u := os.Getenv("TEMANLABS_UPDATE_API"); u != "" {
 		return u
 	}
-	repo := s.cfg.UpdateRepo
-	if repo == "" {
-		repo = defaultUpdateRepo
-	}
-	return "https://api.github.com/repos/" + repo + "/releases/latest"
+	return "https://api.github.com/repos/" + s.updateRepo() + "/releases/latest"
 }
 
 // semver reads "v1.2.3" (or "1.2.3"); ok is false for anything else, e.g. a git hash build.
@@ -158,6 +161,12 @@ func (s *server) checkRelease(ctx context.Context) releaseStatus {
 		st.Error = "no release published yet"
 		return st
 	}
+	// GitHub's API answers 60 requests an hour per address when not signed in, and an address can
+	// be shared by a whole neighbourhood (carrier-grade NAT). Past that it says 403 or 429; the
+	// release pages themselves have no such limit, so the check goes through them instead.
+	if (res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests) && os.Getenv("TEMANLABS_UPDATE_API") == "" {
+		return s.checkReleaseWeb(ctx, st)
+	}
 	if res.StatusCode != http.StatusOK {
 		st.Error = "GitHub: " + res.Status
 		return st
@@ -187,6 +196,67 @@ func (s *server) checkRelease(ctx context.Context) releaseStatus {
 	}
 	st.Available = newer(rel.Tag, version) && st.binaryURL != "" && st.sumsURL != ""
 	return st
+}
+
+// checkReleaseWeb finds the latest release without GitHub's API: /releases/latest redirects to the
+// tag's page, the files are at /releases/download/<tag>/, and the notes are the tag's section of
+// CHANGELOG.md (which is what the release workflow puts on the release page).
+func (s *server) checkReleaseWeb(ctx context.Context, st releaseStatus) releaseStatus {
+	repo := s.updateRepo()
+	noRedirect := &http.Client{
+		Timeout:       20 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://github.com/"+repo+"/releases/latest", nil)
+	res, err := noRedirect.Do(req)
+	if err != nil {
+		st.Error = err.Error()
+		return st
+	}
+	res.Body.Close()
+	loc := res.Header.Get("Location")
+	_, tag, found := strings.Cut(loc, "/releases/tag/")
+	if res.StatusCode/100 != 3 || !found || tag == "" {
+		st.Error = "GitHub is limiting update checks from this address for now; try again in an hour"
+		return st
+	}
+	st.Latest, st.URL = tag, loc
+	base := "https://github.com/" + repo + "/releases/download/" + tag + "/"
+	st.binaryURL, st.sumsURL = base+"temanlabsos-linux-"+runtime.GOARCH, base+"SHA256SUMS"
+	// The release exists before its files do while the workflow builds them.
+	head, _ := http.NewRequestWithContext(ctx, http.MethodHead, st.sumsURL, nil)
+	if res, err := http.DefaultClient.Do(head); err != nil || res.StatusCode != http.StatusOK {
+		if err == nil {
+			res.Body.Close()
+		}
+		st.binaryURL, st.sumsURL = "", ""
+	} else {
+		res.Body.Close()
+	}
+	if b, err := download(ctx, "https://raw.githubusercontent.com/"+repo+"/"+tag+"/CHANGELOG.md", 4<<20); err == nil {
+		st.Notes = changelogSection(string(b), tag)
+	}
+	st.Available = newer(tag, version) && st.binaryURL != ""
+	return st
+}
+
+// changelogSection is the part of CHANGELOG.md under "## <tag>", up to the next "## " heading.
+func changelogSection(changelog, tag string) string {
+	var out []string
+	on := false
+	for _, line := range strings.Split(strings.ReplaceAll(changelog, "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(line, "## ") {
+			if on {
+				break
+			}
+			on = strings.TrimSpace(line[3:]) == tag
+			continue
+		}
+		if on {
+			out = append(out, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 func (s *server) handleReleaseStatus(w http.ResponseWriter, r *http.Request) {
